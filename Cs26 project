@@ -1,806 +1,865 @@
 
-import tkinter as tk
-from tkinter import ttk, messagebox
+FILIPINO FOOD HAUS - Restaurant Ordering System
+CS 26 Exam 3: OOP + SQLite + PyQt6
+
+import sqlite3
+import sys
 from datetime import datetime
-import os
-import math
+from pathlib import Path
 
-# ==========================================
-# RESTAURANT MENU
-# ==========================================
-
-menu_items = {
-    "Classic Burger": 85.00,
-    "Cheese Burger": 95.00,
-    "French Fries": 50.00,
-    "Pepperoni Pizza": 150.00,
-    "Fried Chicken Meal": 120.00,
-    "Spaghetti": 90.00,
-    "Hotdog Sandwich": 45.00,
-    "Iced Tea": 35.00,
-    "Soft Drink": 30.00
-}
-
-orders = []
-
-# ==========================================
-# COLORS
-# ==========================================
-
-RED = "#D62828"
-DARK_RED = "#A4161A"
-YELLOW = "#FFD700"
-WHITE = "#FFFFFF"
-LIGHT_GRAY = "#F5F5F5"
-DARK = "#333333"
-GREEN = "#198754"
-
-
-# ==========================================
-# MAIN WINDOW
-# ==========================================
-
-root = tk.Tk()
-root.title("Happy Meals - Restaurant Ordering System")
-root.geometry("1150x750")
-root.minsize(1000, 650)
-root.configure(bg=LIGHT_GRAY)
-
-
-# ==========================================
-# HEADER
-# ==========================================
-
-header = tk.Frame(root, bg=RED, height=75)
-header.pack(fill="x")
-header.pack_propagate(False)
-
-tk.Label(
-    header,
-    text="HAPPY MEALS",
-    font=("Arial", 25, "bold"),
-    bg=RED,
-    fg=WHITE
-).pack(pady=17)
-
-
-# ==========================================
-# MAIN CONTENT
-# ==========================================
-
-main_frame = tk.Frame(root, bg=LIGHT_GRAY)
-main_frame.pack(fill="both", expand=True, padx=15, pady=15)
-
-
-# ==========================================
-# LEFT SIDE - FOOD MENU
-# ==========================================
-
-menu_frame = tk.LabelFrame(
-    main_frame,
-    text=" FOOD MENU ",
-    font=("Arial", 15, "bold"),
-    bg=WHITE,
-    fg=RED,
-    padx=10,
-    pady=10
+from PyQt6.QtCore import Qt
+from PyQt6.QtWidgets import (
+    QApplication, QMainWindow, QWidget, QTabWidget, QVBoxLayout,
+    QHBoxLayout, QFormLayout, QGridLayout, QLabel, QLineEdit,
+    QPushButton, QComboBox, QDoubleSpinBox, QTableWidget,
+    QTableWidgetItem, QMessageBox, QHeaderView, QGroupBox
 )
 
-menu_frame.pack(
-    side="left",
-    fill="both",
-    expand=True,
-    padx=(0, 10)
-)
-
-tk.Label(
-    menu_frame,
-    text="Select your favorite food",
-    font=("Arial", 11),
-    bg=WHITE,
-    fg=DARK
-).pack(pady=5)
-
-tiles_frame = tk.Frame(menu_frame, bg=WHITE)
-tiles_frame.pack(fill="both", expand=True, pady=10)
+APP_DIR = Path(__file__).resolve().parent
+DB_PATH = APP_DIR / "filipino_food_haus.db"
+RECEIPT_DIR = APP_DIR / "receipts"
 
 
-# ==========================================
-# RIGHT SIDE - CUSTOMER ORDER
-# ==========================================
+# ------------------------------------------------------------
+# MODEL CLASSES
+# ------------------------------------------------------------
 
-order_frame = tk.LabelFrame(
-    main_frame,
-    text=" CUSTOMER ORDER ",
-    font=("Arial", 15, "bold"),
-    bg=WHITE,
-    fg=RED,
-    padx=10,
-    pady=10,
-    width=430
-)
+class MenuItem:
+    """Represents one food or drink item."""
 
-order_frame.pack(
-    side="right",
-    fill="both",
-    padx=(10, 0)
-)
-
-order_frame.pack_propagate(False)
+    def __init__(self, item_id, name, price, available=True):
+        self.item_id = item_id
+        self.name = name
+        self.price = float(price)
+        self.available = bool(available)
 
 
-# ==========================================
-# CUSTOMER INFORMATION
-# ==========================================
+class OrderItem:
+    """Represents a menu item and its quantity."""
 
-tk.Label(
-    order_frame,
-    text="Customer Name:",
-    font=("Arial", 10, "bold"),
-    bg=WHITE
-).pack(anchor="w", pady=(5, 2))
+    def __init__(self, menu_item, quantity):
+        self.menu_item = menu_item
+        self.quantity = int(quantity)
 
-customer_entry = tk.Entry(
-    order_frame,
-    font=("Arial", 11),
-    relief="solid",
-    bd=1
-)
-
-customer_entry.pack(fill="x", pady=(0, 10))
+    @property
+    def subtotal(self):
+        return self.menu_item.price * self.quantity
 
 
-tk.Label(
-    order_frame,
-    text="Order Type:",
-    font=("Arial", 10, "bold"),
-    bg=WHITE
-).pack(anchor="w", pady=(0, 2))
+# ------------------------------------------------------------
+# PAYMENT INHERITANCE AND POLYMORPHISM
+# ------------------------------------------------------------
 
-order_type_var = tk.StringVar(value="Dine In")
+class PaymentProcessor:
+    """Base payment class."""
 
-order_type_combo = ttk.Combobox(
-    order_frame,
-    textvariable=order_type_var,
-    values=["Dine In", "Take Out"],
-    state="readonly",
-    font=("Arial", 10)
-)
-
-order_type_combo.pack(fill="x", pady=(0, 10))
+    def process(self, total, amount_received):
+        raise NotImplementedError("Subclasses must implement process().")
 
 
-# ==========================================
-# ORDER TABLE
-# ==========================================
+class CashPaymentProcessor(PaymentProcessor):
+    """Processes cash payments and calculates change."""
 
-table_frame = tk.Frame(order_frame, bg=WHITE)
-table_frame.pack(fill="both", expand=True, pady=5)
-
-columns = ("Item", "Qty", "Price", "Subtotal")
-
-order_table = ttk.Treeview(
-    table_frame,
-    columns=columns,
-    show="headings",
-    height=10
-)
-
-order_table.heading("Item", text="Food Item")
-order_table.heading("Qty", text="Qty")
-order_table.heading("Price", text="Price")
-order_table.heading("Subtotal", text="Subtotal")
-
-order_table.column("Item", width=125)
-order_table.column("Qty", width=40, anchor="center")
-order_table.column("Price", width=75, anchor="center")
-order_table.column("Subtotal", width=85, anchor="center")
-
-scrollbar = ttk.Scrollbar(
-    table_frame,
-    orient="vertical",
-    command=order_table.yview
-)
-
-order_table.configure(yscrollcommand=scrollbar.set)
-
-order_table.pack(side="left", fill="both", expand=True)
-scrollbar.pack(side="right", fill="y")
+    def process(self, total, amount_received):
+        amount_received = float(amount_received)
+        if amount_received < total:
+            raise ValueError("Cash received is not enough.")
+        return amount_received - total
 
 
-# ==========================================
-# TOTAL
-# ==========================================
+# ------------------------------------------------------------
+# SQLITE DATABASE CLASS
+# ------------------------------------------------------------
 
-total_var = tk.StringVar(value="TOTAL: ₱0.00")
+class DatabaseManager:
+    """Handles SQLite connection, table creation, and CRUD operations."""
 
-total_label = tk.Label(
-    order_frame,
-    textvariable=total_var,
-    font=("Arial", 18, "bold"),
-    bg=WHITE,
-    fg=RED
-)
+    def __init__(self, database_path=DB_PATH):
+        self.database_path = str(database_path)
+        self.create_tables()
+        self.seed_menu()
 
-total_label.pack(anchor="e", pady=8)
+    def connect(self):
+        connection = sqlite3.connect(self.database_path)
+        connection.execute("PRAGMA foreign_keys = ON")
+        return connection
 
+    def create_tables(self):
+        with self.connect() as connection:
+            connection.execute("""
+                CREATE TABLE IF NOT EXISTS menu_items (
+                    item_id INTEGER PRIMARY KEY AUTOINCREMENT,
+                    name TEXT NOT NULL UNIQUE,
+                    price REAL NOT NULL CHECK(price >= 0),
+                    available INTEGER NOT NULL DEFAULT 1
+                        CHECK(available IN (0, 1))
+                )
+            """)
+            connection.execute("""
+                CREATE TABLE IF NOT EXISTS orders (
+                    order_id INTEGER PRIMARY KEY AUTOINCREMENT,
+                    customer_name TEXT NOT NULL,
+                    order_type TEXT NOT NULL
+                        CHECK(order_type IN ('Dine In', 'Take Out')),
+                    order_date TEXT NOT NULL,
+                    total REAL NOT NULL CHECK(total >= 0)
+                )
+            """)
+            connection.execute("""
+                CREATE TABLE IF NOT EXISTS order_details (
+                    detail_id INTEGER PRIMARY KEY AUTOINCREMENT,
+                    order_id INTEGER NOT NULL,
+                    item_id INTEGER NOT NULL,
+                    item_name TEXT NOT NULL,
+                    quantity INTEGER NOT NULL CHECK(quantity > 0),
+                    unit_price REAL NOT NULL CHECK(unit_price >= 0),
+                    subtotal REAL NOT NULL CHECK(subtotal >= 0),
+                    FOREIGN KEY(order_id) REFERENCES orders(order_id)
+                        ON DELETE CASCADE,
+                    FOREIGN KEY(item_id) REFERENCES menu_items(item_id)
+                )
+            """)
+            connection.execute("""
+                CREATE TABLE IF NOT EXISTS payments (
+                    payment_id INTEGER PRIMARY KEY AUTOINCREMENT,
+                    order_id INTEGER NOT NULL UNIQUE,
+                    payment_method TEXT NOT NULL,
+                    cash_received REAL NOT NULL CHECK(cash_received >= 0),
+                    change_amount REAL NOT NULL CHECK(change_amount >= 0),
+                    payment_date TEXT NOT NULL,
+                    FOREIGN KEY(order_id) REFERENCES orders(order_id)
+                        ON DELETE CASCADE
+                )
+            """)
 
-# ==========================================
-# ORDER BUTTONS
-# ==========================================
+    def seed_menu(self):
+        default_items = [
+            ("Chicken Adobo", 120.00),
+            ("Pork Sisig", 95.00),
+            ("Tapsilog", 50.00),
+            ("Longsilog", 150.00),
+            ("Pork Sinigang", 120.00),
+            ("Chicken Inasal", 90.00),
+            ("Halo-Halo", 45.00),
+            ("Iced Tea", 35.00),
+            ("Soft Drink", 30.00),
+        ]
+        with self.connect() as connection:
+            count = connection.execute(
+                "SELECT COUNT(*) FROM menu_items"
+            ).fetchone()[0]
+            if count == 0:
+                connection.executemany(
+                    "INSERT INTO menu_items (name, price) VALUES (?, ?)",
+                    default_items
+                )
 
-button_frame = tk.Frame(order_frame, bg=WHITE)
-button_frame.pack(fill="x", pady=5)
-
-
-# ==========================================
-# PAYMENT SECTION
-# ==========================================
-
-payment_frame = tk.LabelFrame(
-    order_frame,
-    text=" PAYMENT ",
-    font=("Arial", 11, "bold"),
-    bg=WHITE,
-    fg=RED,
-    padx=8,
-    pady=8
-)
-
-payment_frame.pack(fill="x", pady=5)
-
-tk.Label(
-    payment_frame,
-    text="Cash Received (₱):",
-    font=("Arial", 10),
-    bg=WHITE
-).pack(anchor="w")
-
-payment_entry = tk.Entry(
-    payment_frame,
-    font=("Arial", 12),
-    relief="solid",
-    bd=1
-)
-
-payment_entry.pack(fill="x", pady=5)
-
-change_var = tk.StringVar(value="Change: ₱0.00")
-
-change_label = tk.Label(
-    payment_frame,
-    textvariable=change_var,
-    font=("Arial", 12, "bold"),
-    bg=WHITE,
-    fg=GREEN
-)
-
-change_label.pack(anchor="e", pady=5)
-
-
-# ==========================================
-# CALCULATE TOTAL
-# ==========================================
-
-def calculate_total():
-
-    total = sum(
-        order["quantity"] * order["price"]
-        for order in orders
-    )
-
-    total_var.set(f"TOTAL: ₱{total:.2f}")
-
-    return total
-
-
-# ==========================================
-# UPDATE ORDER TABLE
-# ==========================================
-
-def update_order_table():
-
-    for row in order_table.get_children():
-        order_table.delete(row)
-
-    for index, order in enumerate(orders):
-
-        subtotal = order["quantity"] * order["price"]
-
-        order_table.insert(
-            "",
-            "end",
-            iid=str(index),
-            values=(
-                order["name"],
-                order["quantity"],
-                f"₱{order['price']:.2f}",
-                f"₱{subtotal:.2f}"
+    # CREATE
+    def add_menu_item(self, name, price):
+        with self.connect() as connection:
+            cursor = connection.execute(
+                "INSERT INTO menu_items (name, price) VALUES (?, ?)",
+                (name.strip(), float(price))
             )
+            return cursor.lastrowid
+
+    # READ
+    def get_menu_items(self, available_only=False):
+        query = """
+            SELECT item_id, name, price, available
+            FROM menu_items
+        """
+        if available_only:
+            query += " WHERE available = 1"
+        query += " ORDER BY name"
+        with self.connect() as connection:
+            rows = connection.execute(query).fetchall()
+        return [MenuItem(*row) for row in rows]
+
+    def get_menu_item(self, item_id):
+        with self.connect() as connection:
+            row = connection.execute(
+                """SELECT item_id, name, price, available
+                   FROM menu_items WHERE item_id = ?""",
+                (item_id,)
+            ).fetchone()
+        return MenuItem(*row) if row else None
+
+    # UPDATE
+    def update_menu_item(self, item_id, name, price, available):
+        with self.connect() as connection:
+            cursor = connection.execute(
+                """UPDATE menu_items
+                   SET name = ?, price = ?, available = ?
+                   WHERE item_id = ?""",
+                (name.strip(), float(price), int(available), item_id)
+            )
+            return cursor.rowcount
+
+    # DELETE
+    def delete_menu_item(self, item_id):
+        with self.connect() as connection:
+            cursor = connection.execute(
+                "DELETE FROM menu_items WHERE item_id = ?",
+                (item_id,)
+            )
+            return cursor.rowcount
+
+    def save_paid_order(self, customer, order_type, order_items,
+                        total, cash, change):
+        """Save order, order details, and payment in one transaction."""
+        connection = self.connect()
+        try:
+            cursor = connection.execute(
+                """INSERT INTO orders
+                   (customer_name, order_type, order_date, total)
+                   VALUES (?, ?, ?, ?)""",
+                (
+                    customer,
+                    order_type,
+                    datetime.now().strftime("%Y-%m-%d %H:%M:%S"),
+                    total
+                )
+            )
+            order_id = cursor.lastrowid
+
+            for order_item in order_items:
+                connection.execute(
+                    """INSERT INTO order_details
+                       (order_id, item_id, item_name, quantity,
+                        unit_price, subtotal)
+                       VALUES (?, ?, ?, ?, ?, ?)""",
+                    (
+                        order_id,
+                        order_item.menu_item.item_id,
+                        order_item.menu_item.name,
+                        order_item.quantity,
+                        order_item.menu_item.price,
+                        order_item.subtotal
+                    )
+                )
+
+            connection.execute(
+                """INSERT INTO payments
+                   (order_id, payment_method, cash_received,
+                    change_amount, payment_date)
+                   VALUES (?, ?, ?, ?, ?)""",
+                (
+                    order_id, "Cash", cash, change,
+                    datetime.now().strftime("%Y-%m-%d %H:%M:%S")
+                )
+            )
+            connection.commit()
+            return order_id
+        except sqlite3.Error:
+            connection.rollback()
+            raise
+        finally:
+            connection.close()
+
+    def get_order_history(self, limit=100):
+        """Return orders with date and ordered items."""
+        with self.connect() as connection:
+            return connection.execute(
+                """SELECT o.order_id, o.customer_name, o.order_type,
+                          o.order_date, o.total,
+                          COALESCE(
+                              (SELECT GROUP_CONCAT(
+                                  d.item_name || ' x' || d.quantity, ', '
+                               )
+                               FROM order_details AS d
+                               WHERE d.order_id = o.order_id),
+                              'No items'
+                          ) AS items_ordered
+                   FROM orders AS o
+                   ORDER BY o.order_id DESC
+                   LIMIT ?""",
+                (limit,)
+            ).fetchall()
+
+    def delete_order_history(self):
+        """Delete all orders; linked details and payments cascade automatically."""
+        with self.connect() as connection:
+            connection.execute("DELETE FROM orders")
+
+
+# ------------------------------------------------------------
+# APPLICATION / BUSINESS LOGIC CLASS
+# ------------------------------------------------------------
+
+class RestaurantService:
+    """Keeps order operations separate from the GUI."""
+
+    def __init__(self, database):
+        self.database = database
+        self.order_items = []
+
+    def add_item(self, menu_item, quantity):
+        if quantity <= 0:
+            raise ValueError("Quantity must be greater than zero.")
+        for line in self.order_items:
+            if line.menu_item.item_id == menu_item.item_id:
+                line.quantity += quantity
+                return
+        self.order_items.append(OrderItem(menu_item, quantity))
+
+    def remove_item(self, index):
+        if index < 0 or index >= len(self.order_items):
+            raise IndexError("Select a valid order row.")
+        self.order_items.pop(index)
+
+    def clear_order(self):
+        self.order_items.clear()
+
+    def calculate_total(self):
+        return sum(line.subtotal for line in self.order_items)
+
+    def complete_cash_payment(self, customer, order_type, cash, processor):
+        if not self.order_items:
+            raise ValueError("Please add food items first.")
+        if not customer.strip():
+            raise ValueError("Please enter the customer name.")
+        total = self.calculate_total()
+        change = processor.process(total, cash)
+        order_id = self.database.save_paid_order(
+            customer.strip(), order_type, self.order_items,
+            total, float(cash), change
+        )
+        return order_id, total, change
+
+
+# ------------------------------------------------------------
+# PYQT MAIN WINDOW
+# ------------------------------------------------------------
+
+class RestaurantWindow(QMainWindow):
+    """Main PyQt window."""
+
+    def __init__(self):
+        super().__init__()
+        self.database = DatabaseManager()
+        self.service = RestaurantService(self.database)
+        self.payment_processor = CashPaymentProcessor()
+
+        self.setWindowTitle("Filipino Food Haus - Restaurant Ordering System")
+        self.resize(1180, 760)
+        self.setMinimumSize(1000, 650)
+
+        self.tabs = QTabWidget()
+        self.setCentralWidget(self.tabs)
+
+        self.build_order_tab()
+        self.build_menu_tab()
+        self.build_history_tab()
+        self.refresh_menu()
+        self.refresh_menu_admin()
+        self.refresh_history()
+
+    def build_order_tab(self):
+        page = QWidget()
+        layout = QHBoxLayout(page)
+
+        menu_group = QGroupBox("FILIPINO FOOD MENU")
+        menu_layout = QVBoxLayout(menu_group)
+        self.menu_grid = QGridLayout()
+        menu_layout.addLayout(self.menu_grid)
+        menu_layout.addStretch()
+
+        order_group = QGroupBox("CUSTOMER ORDER AND PAYMENT")
+        order_layout = QVBoxLayout(order_group)
+
+        form = QFormLayout()
+        self.customer_input = QLineEdit()
+        self.customer_input.setPlaceholderText("Enter customer name")
+        self.order_type_input = QComboBox()
+        self.order_type_input.addItems(["Dine In", "Take Out"])
+        form.addRow("Customer name:", self.customer_input)
+        form.addRow("Order type:", self.order_type_input)
+        order_layout.addLayout(form)
+
+        self.order_table = QTableWidget(0, 4)
+        self.order_table.setHorizontalHeaderLabels(
+            ["Food Item", "Quantity", "Price", "Subtotal"]
+        )
+        self.order_table.horizontalHeader().setSectionResizeMode(
+            QHeaderView.ResizeMode.Stretch
+        )
+        self.order_table.setSelectionBehavior(
+            QTableWidget.SelectionBehavior.SelectRows
+        )
+        self.order_table.setEditTriggers(
+            QTableWidget.EditTrigger.NoEditTriggers
+        )
+        order_layout.addWidget(self.order_table)
+
+        self.total_label = QLabel("TOTAL: ₱0.00")
+        self.total_label.setAlignment(Qt.AlignmentFlag.AlignRight)
+        self.total_label.setStyleSheet(
+            "font-size: 20px; font-weight: bold; color: #D62828;"
+        )
+        order_layout.addWidget(self.total_label)
+
+        order_buttons = QHBoxLayout()
+        remove_button = QPushButton("REMOVE ITEM")
+        remove_button.clicked.connect(self.remove_selected_item)
+        clear_button = QPushButton("CLEAR ORDER")
+        clear_button.clicked.connect(self.clear_order)
+        order_buttons.addWidget(remove_button)
+        order_buttons.addWidget(clear_button)
+        order_layout.addLayout(order_buttons)
+
+        payment_form = QFormLayout()
+        self.cash_input = QDoubleSpinBox()
+        self.cash_input.setRange(0, 1_000_000)
+        self.cash_input.setDecimals(2)
+        self.cash_input.setPrefix("₱ ")
+        payment_form.addRow("Cash received:", self.cash_input)
+        order_layout.addLayout(payment_form)
+
+        pay_button = QPushButton("PROCESS PAYMENT")
+        pay_button.setStyleSheet(
+            "background-color: #198754; color: white; "
+            "font-weight: bold; padding: 10px;"
+        )
+        pay_button.clicked.connect(self.process_payment)
+        order_layout.addWidget(pay_button)
+
+        layout.addWidget(menu_group, 3)
+        layout.addWidget(order_group, 2)
+        self.tabs.addTab(page, "Order")
+
+    def build_menu_tab(self):
+        page = QWidget()
+        layout = QVBoxLayout(page)
+
+        form = QFormLayout()
+        self.menu_id_input = QLineEdit()
+        self.menu_id_input.setReadOnly(True)
+        self.menu_name_input = QLineEdit()
+        self.menu_price_input = QDoubleSpinBox()
+        self.menu_price_input.setRange(0, 1_000_000)
+        self.menu_price_input.setDecimals(2)
+        self.menu_available_input = QComboBox()
+        self.menu_available_input.addItems(["Available", "Unavailable"])
+
+        form.addRow("Selected item ID:", self.menu_id_input)
+        form.addRow("Item name:", self.menu_name_input)
+        form.addRow("Price:", self.menu_price_input)
+        form.addRow("Status:", self.menu_available_input)
+        layout.addLayout(form)
+
+        buttons = QHBoxLayout()
+        add_button = QPushButton("ADD MENU ITEM")
+        add_button.clicked.connect(self.add_menu_item)
+        update_button = QPushButton("UPDATE SELECTED")
+        update_button.clicked.connect(self.update_menu_item)
+        delete_button = QPushButton("DELETE SELECTED")
+        delete_button.clicked.connect(self.delete_menu_item)
+        clear_button = QPushButton("CLEAR FIELDS")
+        clear_button.clicked.connect(self.clear_menu_fields)
+        for button in (add_button, update_button, delete_button, clear_button):
+            buttons.addWidget(button)
+        layout.addLayout(buttons)
+
+        self.menu_admin_table = QTableWidget(0, 4)
+        self.menu_admin_table.setHorizontalHeaderLabels(
+            ["ID", "Name", "Price", "Status"]
+        )
+        self.menu_admin_table.horizontalHeader().setSectionResizeMode(
+            QHeaderView.ResizeMode.Stretch
+        )
+        self.menu_admin_table.setSelectionBehavior(
+            QTableWidget.SelectionBehavior.SelectRows
+        )
+        self.menu_admin_table.setEditTriggers(
+            QTableWidget.EditTrigger.NoEditTriggers
+        )
+        self.menu_admin_table.itemSelectionChanged.connect(
+            self.load_selected_menu_item
+        )
+        layout.addWidget(self.menu_admin_table)
+        self.tabs.addTab(page, "Menu Management (CRUD)")
+
+    def build_history_tab(self):
+        page = QWidget()
+        layout = QVBoxLayout(page)
+
+        buttons = QHBoxLayout()
+
+        refresh_button = QPushButton("REFRESH ORDER HISTORY")
+        refresh_button.clicked.connect(self.refresh_history)
+
+        clear_button = QPushButton("CLEAR ORDER HISTORY")
+        clear_button.setStyleSheet(
+            "background-color: #DC3545; color: white; "
+            "font-weight: bold; padding: 8px;"
+        )
+        clear_button.clicked.connect(self.clear_order_history)
+
+        buttons.addWidget(refresh_button)
+        buttons.addWidget(clear_button)
+        layout.addLayout(buttons)
+
+        self.history_table = QTableWidget(0, 6)
+        self.history_table.setHorizontalHeaderLabels(
+            ["Order ID", "Customer", "Order Type",
+             "Date", "Items Ordered", "Total"]
+        )
+        self.history_table.horizontalHeader().setSectionResizeMode(
+            QHeaderView.ResizeMode.Stretch
+        )
+        self.history_table.setEditTriggers(
+            QTableWidget.EditTrigger.NoEditTriggers
+        )
+        layout.addWidget(self.history_table)
+        self.tabs.addTab(page, "Order History")
+
+    def refresh_menu(self):
+        while self.menu_grid.count():
+            child = self.menu_grid.takeAt(0)
+            widget = child.widget()
+            if widget:
+                widget.deleteLater()
+
+        items = self.database.get_menu_items(available_only=True)
+        for index, item in enumerate(items):
+            button = QPushButton(f"{item.name}\n₱{item.price:.2f}")
+            button.setMinimumHeight(100)
+            button.setStyleSheet(
+                "background-color: #FFD700; font-weight: bold; padding: 8px;"
+            )
+            button.clicked.connect(
+                lambda checked=False, selected=item: self.add_to_order(selected)
+            )
+            self.menu_grid.addWidget(button, index // 3, index % 3)
+
+    def add_to_order(self, menu_item):
+        try:
+            self.service.add_item(menu_item, 1)
+            self.refresh_order_table()
+        except ValueError as error:
+            self.show_error(str(error))
+
+    def refresh_order_table(self):
+        self.order_table.setRowCount(0)
+        for line in self.service.order_items:
+            row = self.order_table.rowCount()
+            self.order_table.insertRow(row)
+            values = [
+                line.menu_item.name,
+                str(line.quantity),
+                f"₱{line.menu_item.price:.2f}",
+                f"₱{line.subtotal:.2f}"
+            ]
+            for column, value in enumerate(values):
+                self.order_table.setItem(row, column, QTableWidgetItem(value))
+        self.total_label.setText(
+            f"TOTAL: ₱{self.service.calculate_total():.2f}"
         )
 
-    calculate_total()
+    def remove_selected_item(self):
+        row = self.order_table.currentRow()
+        if row < 0:
+            self.show_warning("Please select an item to remove.")
+            return
+        try:
+            self.service.remove_item(row)
+            self.refresh_order_table()
+        except (IndexError, ValueError) as error:
+            self.show_error(str(error))
 
+    def clear_order(self):
+        if not self.service.order_items:
+            self.show_warning("There are no items to clear.")
+            return
+        answer = QMessageBox.question(
+            self, "Clear Order", "Are you sure you want to clear the order?"
+        )
+        if answer == QMessageBox.StandardButton.Yes:
+            self.service.clear_order()
+            self.refresh_order_table()
+            self.cash_input.setValue(0)
 
-# ==========================================
-# ADD FOOD TO ORDER
-# ==========================================
-
-def add_order(item):
-
-    for order in orders:
-
-        if order["name"] == item:
-
-            order["quantity"] += 1
-            update_order_table()
+    def process_payment(self):
+        if not self.service.order_items:
+            self.show_warning("Please add food items first.")
             return
 
-    orders.append({
-        "name": item,
-        "price": menu_items[item],
-        "quantity": 1
-    })
+        customer = self.customer_input.text().strip()
+        if not customer:
+            self.show_warning("Please enter the customer name.")
+            self.customer_input.setFocus()
+            return
 
-    update_order_table()
+        cash = self.cash_input.value()
+        total = self.service.calculate_total()
+        if cash < total:
+            self.show_error(
+                f"Insufficient payment.\nTotal: ₱{total:.2f}\n"
+                f"Cash: ₱{cash:.2f}"
+            )
+            return
 
-
-# ==========================================
-# REMOVE SELECTED ITEM
-# ==========================================
-
-def remove_order():
-
-    selected = order_table.selection()
-
-    if not selected:
-        messagebox.showwarning(
-            "No Selection",
-            "Please select an item to remove."
+        change = cash - total
+        confirmation = QMessageBox.question(
+            self,
+            "Confirm Payment",
+            f"Customer: {customer}\n"
+            f"Order Type: {self.order_type_input.currentText()}\n"
+            f"Total: ₱{total:.2f}\n"
+            f"Cash: ₱{cash:.2f}\n"
+            f"Change: ₱{change:.2f}\n\n"
+            "Confirm this payment?"
         )
-        return
+        if confirmation != QMessageBox.StandardButton.Yes:
+            return
 
-    index = int(selected[0])
+        try:
+            order_id, total, change = self.service.complete_cash_payment(
+                customer,
+                self.order_type_input.currentText(),
+                cash,
+                self.payment_processor
+            )
+        except (ValueError, sqlite3.Error) as error:
+            self.show_error(f"Payment could not be completed:\n{error}")
+            return
 
-    orders.pop(index)
-
-    update_order_table()
-
-
-# ==========================================
-# CLEAR ORDER
-# ==========================================
-
-def clear_order():
-
-    if not orders:
-        messagebox.showinfo(
-            "Empty Order",
-            "There are no items to clear."
-        )
-        return
-
-    confirm = messagebox.askyesno(
-        "Clear Order",
-        "Are you sure you want to clear the order?"
-    )
-
-    if confirm:
-
-        orders.clear()
-        update_order_table()
-
-        payment_entry.delete(0, tk.END)
-        change_var.set("Change: ₱0.00")
-
-
-# ==========================================
-# ORDER BUTTONS
-# ==========================================
-
-tk.Button(
-    button_frame,
-    text="REMOVE ITEM",
-    font=("Arial", 9, "bold"),
-    bg=RED,
-    fg=WHITE,
-    activebackground=DARK_RED,
-    command=remove_order,
-    cursor="hand2"
-).pack(side="left", fill="x", expand=True, padx=3)
-
-tk.Button(
-    button_frame,
-    text="CLEAR ORDER",
-    font=("Arial", 9, "bold"),
-    bg="#555555",
-    fg=WHITE,
-    command=clear_order,
-    cursor="hand2"
-).pack(side="right", fill="x", expand=True, padx=3)
-
-
-# ==========================================
-# GENERATE RECEIPT
-# ==========================================
-
-def generate_receipt(customer, order_type, order_list,
-                     total, cash, change):
-
-    receipt = ""
-
-    receipt += "================================\n"
-    receipt += "          HAPPY MEALS\n"
-    receipt += "       RESTAURANT RECEIPT\n"
-    receipt += "================================\n"
-
-    receipt += (
-        f"Date: {datetime.now().strftime('%Y-%m-%d %H:%M:%S')}\n"
-    )
-
-    receipt += f"Customer: {customer}\n"
-    receipt += f"Order Type: {order_type}\n"
-
-    receipt += "--------------------------------\n"
-    receipt += "ITEM             QTY     SUBTOTAL\n"
-    receipt += "--------------------------------\n"
-
-    for order in order_list:
-
-        subtotal = order["quantity"] * order["price"]
-
-        receipt += (
-            f"{order['name']:<17}"
-            f"{order['quantity']:<8}"
-            f"₱{subtotal:.2f}\n"
+        receipt = self.create_receipt(
+            order_id, customer, self.order_type_input.currentText(),
+            self.service.order_items, total, cash, change
         )
 
-    receipt += "--------------------------------\n"
-    receipt += f"TOTAL:       ₱{total:.2f}\n"
-    receipt += f"CASH:        ₱{cash:.2f}\n"
-    receipt += f"CHANGE:      ₱{change:.2f}\n"
-    receipt += "================================\n"
-    receipt += "       THANK YOU FOR ORDERING!\n"
-    receipt += "================================\n"
+        try:
+            receipt_path = self.save_receipt(receipt, order_id)
+        except OSError as error:
+            QMessageBox.warning(
+                self, "Receipt File Error",
+                f"Order #{order_id} was saved in the database, "
+                f"but the text receipt could not be saved.\n{error}"
+            )
+            receipt_path = "Receipt text file was not saved."
 
-    return receipt
+        self.show_receipt(receipt, receipt_path)
+        self.service.clear_order()
+        self.refresh_order_table()
+        self.refresh_history()
+        self.customer_input.clear()
+        self.cash_input.setValue(0)
 
+    def create_receipt(self, order_id, customer, order_type,
+                       order_items, total, cash, change):
+        lines = [
+            "========================================",
+            "           FILIPINO FOOD HAUS",
+            "             SALES RECEIPT",
+            "========================================",
+            f"Order ID: {order_id}",
+            f"Date: {datetime.now().strftime('%Y-%m-%d %H:%M:%S')}",
+            f"Customer: {customer}",
+            f"Order Type: {order_type}",
+            "----------------------------------------",
+            "ITEM                 QTY       SUBTOTAL",
+            "----------------------------------------",
+        ]
+        for line in order_items:
+            lines.append(
+                f"{line.menu_item.name:<20}"
+                f"{line.quantity:<10}"
+                f"₱{line.subtotal:.2f}"
+            )
+        lines.extend([
+            "----------------------------------------",
+            f"TOTAL:                  ₱{total:.2f}",
+            f"CASH:                   ₱{cash:.2f}",
+            f"CHANGE:                 ₱{change:.2f}",
+            "========================================",
+            "          THANK YOU FOR ORDERING!",
+            "========================================",
+        ])
+        return "\n".join(lines)
 
-# ==========================================
-# SAVE RECEIPT
-# ==========================================
+    def save_receipt(self, receipt, order_id):
+        RECEIPT_DIR.mkdir(parents=True, exist_ok=True)
+        filename = (
+            f"receipt_{order_id}_"
+            f"{datetime.now().strftime('%Y%m%d_%H%M%S')}.txt"
+        )
+        path = RECEIPT_DIR / filename
+        path.write_text(receipt, encoding="utf-8")
+        return str(path)
 
-def save_receipt(receipt):
+    def show_receipt(self, receipt, path):
+        dialog = QMessageBox(self)
+        dialog.setWindowTitle("Payment Successful")
+        dialog.setIcon(QMessageBox.Icon.Information)
+        dialog.setText("Payment completed successfully.")
+        dialog.setDetailedText(receipt + f"\n\nSaved receipt: {path}")
+        dialog.exec()
 
-    folder = os.path.join(
-        os.path.dirname(os.path.abspath(__file__)),
-        "receipts"
-    )
+    def refresh_menu_admin(self):
+        items = self.database.get_menu_items()
+        self.menu_admin_table.setRowCount(0)
+        for item in items:
+            row = self.menu_admin_table.rowCount()
+            self.menu_admin_table.insertRow(row)
+            values = [
+                str(item.item_id), item.name, f"{item.price:.2f}",
+                "Available" if item.available else "Unavailable"
+            ]
+            for column, value in enumerate(values):
+                self.menu_admin_table.setItem(
+                    row, column, QTableWidgetItem(value)
+                )
 
-    os.makedirs(folder, exist_ok=True)
+    def load_selected_menu_item(self):
+        row = self.menu_admin_table.currentRow()
+        if row < 0:
+            return
+        item_id = int(self.menu_admin_table.item(row, 0).text())
+        item = self.database.get_menu_item(item_id)
+        if item:
+            self.menu_id_input.setText(str(item.item_id))
+            self.menu_name_input.setText(item.name)
+            self.menu_price_input.setValue(item.price)
+            self.menu_available_input.setCurrentIndex(
+                0 if item.available else 1
+            )
 
-    filename = datetime.now().strftime(
-        "receipt_%Y%m%d_%H%M%S_%f.txt"
-    )
+    def add_menu_item(self):
+        name = self.menu_name_input.text().strip()
+        price = self.menu_price_input.value()
+        if not name:
+            self.show_warning("Enter a menu item name.")
+            return
+        try:
+            self.database.add_menu_item(name, price)
+            self.refresh_menu_admin()
+            self.refresh_menu()
+            self.clear_menu_fields()
+            self.show_info("Menu item added successfully.")
+        except sqlite3.IntegrityError as error:
+            self.show_error(
+                f"Could not add item. Check for duplicate names.\n{error}"
+            )
+        except sqlite3.Error as error:
+            self.show_error(str(error))
 
-    filepath = os.path.join(folder, filename)
+    def update_menu_item(self):
+        if not self.menu_id_input.text():
+            self.show_warning("Select a menu item to update.")
+            return
+        name = self.menu_name_input.text().strip()
+        if not name:
+            self.show_warning("Enter a menu item name.")
+            return
+        item_id = int(self.menu_id_input.text())
+        available = self.menu_available_input.currentIndex() == 0
+        try:
+            changed = self.database.update_menu_item(
+                item_id, name, self.menu_price_input.value(), available
+            )
+            if changed:
+                self.refresh_menu_admin()
+                self.refresh_menu()
+                self.show_info("Menu item updated successfully.")
+            else:
+                self.show_warning("No menu item was updated.")
+        except sqlite3.IntegrityError as error:
+            self.show_error(f"Could not update item.\n{error}")
+        except sqlite3.Error as error:
+            self.show_error(str(error))
 
-    with open(filepath, "w", encoding="utf-8") as file:
-        file.write(receipt)
+    def delete_menu_item(self):
+        if not self.menu_id_input.text():
+            self.show_warning("Select a menu item to delete.")
+            return
+        item_id = int(self.menu_id_input.text())
+        answer = QMessageBox.question(
+            self, "Delete Menu Item", "Delete the selected menu item?"
+        )
+        if answer != QMessageBox.StandardButton.Yes:
+            return
+        try:
+            self.database.delete_menu_item(item_id)
+            self.refresh_menu_admin()
+            self.refresh_menu()
+            self.clear_menu_fields()
+            self.show_info("Menu item deleted.")
+        except sqlite3.IntegrityError:
+            self.show_error(
+                "This menu item is used in an order and cannot be deleted. "
+                "Set it to Unavailable instead."
+            )
+        except sqlite3.Error as error:
+            self.show_error(str(error))
 
-    return filepath
+    def clear_menu_fields(self):
+        self.menu_id_input.clear()
+        self.menu_name_input.clear()
+        self.menu_price_input.setValue(0)
+        self.menu_available_input.setCurrentIndex(0)
 
+    def refresh_history(self):
+        if not hasattr(self, "history_table"):
+            return
+        rows = self.database.get_order_history()
+        self.history_table.setRowCount(0)
+        for record in rows:
+            row = self.history_table.rowCount()
+            self.history_table.insertRow(row)
+            values = [
+                str(record[0]), record[1], record[2],
+                record[3], record[5], f"₱{record[4]:.2f}"
+            ]
+            for column, value in enumerate(values):
+                self.history_table.setItem(
+                    row, column, QTableWidgetItem(value)
+                )
 
-# ==========================================
-# SHOW RECEIPT
-# ==========================================
+    def clear_order_history(self):
+        """Ask for confirmation, then clear all saved transaction history."""
+        if not self.database.get_order_history(limit=1):
+            self.show_warning("There is no order history to delete.")
+            return
 
-def show_receipt(receipt, filepath):
-
-    receipt_window = tk.Toplevel(root)
-
-    receipt_window.title("Customer Receipt")
-    receipt_window.geometry("450x550")
-    receipt_window.configure(bg=WHITE)
-
-    receipt_window.transient(root)
-
-    tk.Label(
-        receipt_window,
-        text="ORDER RECEIPT",
-        font=("Arial", 18, "bold"),
-        bg=RED,
-        fg=WHITE,
-        pady=12
-    ).pack(fill="x")
-
-    receipt_text = tk.Text(
-        receipt_window,
-        font=("Courier New", 10),
-        bg=WHITE,
-        fg=DARK,
-        padx=15,
-        pady=15,
-        wrap="none"
-    )
-
-    receipt_text.pack(
-        fill="both",
-        expand=True,
-        padx=10,
-        pady=10
-    )
-
-    receipt_text.insert("1.0", receipt)
-    receipt_text.config(state="disabled")
-
-    tk.Label(
-        receipt_window,
-        text=f"Saved in: {filepath}",
-        font=("Arial", 8),
-        bg=WHITE,
-        fg=GREEN,
-        wraplength=420
-    ).pack(pady=5)
-
-    tk.Button(
-        receipt_window,
-        text="CLOSE",
-        font=("Arial", 11, "bold"),
-        bg=RED,
-        fg=WHITE,
-        width=15,
-        command=receipt_window.destroy,
-        cursor="hand2"
-    ).pack(pady=10)
-
-
-# ==========================================
-# PROCESS PAYMENT
-# ==========================================
-
-def process_payment():
-
-    # Check if there are food items
-    if not orders:
-
-        messagebox.showwarning(
-            "Empty Order",
-            "Please add food items first."
+        answer = QMessageBox.question(
+            self,
+            "Clear Order History",
+            "Are you sure you want to delete ALL order history?\n\n"
+            "This permanently deletes saved orders, ordered items, "
+            "and payment records.\n\n"
+            "Your menu items and receipt text files will NOT be deleted.",
+            QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.No,
+            QMessageBox.StandardButton.No
         )
 
-        return
+        if answer != QMessageBox.StandardButton.Yes:
+            return
 
-    # Check customer name
-    customer = customer_entry.get().strip()
+        try:
+            self.database.delete_order_history()
+            self.refresh_history()
+            self.show_info("Order history deleted successfully!")
+        except sqlite3.Error as error:
+            self.show_error(f"Could not delete order history:\n{error}")
 
-    if not customer:
+    def show_warning(self, message):
+        QMessageBox.warning(self, "Notice", message)
 
-        messagebox.showwarning(
-            "Customer Required",
-            "Please enter the customer name."
-        )
+    def show_error(self, message):
+        QMessageBox.critical(self, "Error", message)
 
-        customer_entry.focus()
-        return
+    def show_info(self, message):
+        QMessageBox.information(self, "Success", message)
 
-    # Calculate total
-    total = calculate_total()
 
-    # Get cash received
-    payment_text = payment_entry.get().strip()
+def main():
+    app = QApplication(sys.argv)
+    window = RestaurantWindow()
+    window.show()
+    sys.exit(app.exec())
 
-    try:
 
-        cash = float(payment_text)
-
-        if not math.isfinite(cash) or cash < 0:
-            raise ValueError
-
-    except ValueError:
-
-        messagebox.showerror(
-            "Invalid Payment",
-            "Please enter a valid cash amount."
-        )
-
-        payment_entry.focus()
-        return
-
-    # Check if cash is enough
-    if cash < total:
-
-        messagebox.showerror(
-            "Insufficient Payment",
-            f"Total Amount: ₱{total:.2f}\n"
-            f"Cash Received: ₱{cash:.2f}\n\n"
-            "Please enter enough cash."
-        )
-
-        payment_entry.focus()
-        return
-
-    # Calculate change
-    change = cash - total
-
-    # ======================================
-    # PAYMENT CONFIRMATION
-    # ======================================
-
-    confirmation = messagebox.askyesno(
-        "Confirm Payment",
-
-        f"PLEASE REVIEW YOUR PAYMENT\n\n"
-
-        f"Customer: {customer}\n"
-        f"Order Type: {order_type_var.get()}\n\n"
-
-        f"Total Amount: ₱{total:.2f}\n"
-        f"Cash Received: ₱{cash:.2f}\n"
-        f"Change: ₱{change:.2f}\n\n"
-
-        "Do you want to confirm this payment?"
-    )
-
-    # If customer clicks NO
-    if not confirmation:
-
-        return
-
-    # ======================================
-    # COMPLETE PAYMENT
-    # ======================================
-
-    # Make a copy of the order before clearing it
-    order_copy = [
-        order.copy() for order in orders
-    ]
-
-    receipt = generate_receipt(
-        customer,
-        order_type_var.get(),
-        order_copy,
-        total,
-        cash,
-        change
-    )
-
-    # Save receipt before clearing the order
-    try:
-
-        filepath = save_receipt(receipt)
-
-    except OSError as error:
-
-        messagebox.showerror(
-            "Receipt Error",
-            f"Could not save the receipt.\n\n{error}\n\n"
-            "Your order has not been cleared. Please try again."
-        )
-
-        return
-
-    # Update change display
-    change_var.set(f"Change: ₱{change:.2f}")
-
-    # Show successful payment
-    messagebox.showinfo(
-        "Payment Successful",
-        f"Payment completed successfully!\n\n"
-        f"Total: ₱{total:.2f}\n"
-        f"Cash: ₱{cash:.2f}\n"
-        f"Change: ₱{change:.2f}"
-    )
-
-    # Display receipt
-    show_receipt(receipt, filepath)
-
-    # Clear order after successful payment
-    orders.clear()
-
-    update_order_table()
-
-    customer_entry.delete(0, tk.END)
-    payment_entry.delete(0, tk.END)
-
-    change_var.set("Change: ₱0.00")
-
-
-# ==========================================
-# PROCESS PAYMENT BUTTON
-# ==========================================
-
-payment_button = tk.Button(
-    order_frame,
-    text="PROCESS PAYMENT",
-    font=("Arial", 13, "bold"),
-    bg=GREEN,
-    fg=WHITE,
-    activebackground="#146C43",
-    activeforeground=WHITE,
-    command=process_payment,
-    cursor="hand2",
-    height=2
-)
-
-payment_button.pack(fill="x", pady=10)
-
-
-# ==========================================
-# TILED FOOD MENU
-# ==========================================
-
-row = 0
-col = 0
-
-for item, price in menu_items.items():
-
-    button = tk.Button(
-        tiles_frame,
-        text=f"{item}\n\n₱{price:.2f}",
-        font=("Arial", 11, "bold"),
-        bg=YELLOW,
-        fg=DARK,
-        activebackground="#FFC300",
-        activeforeground=DARK,
-        width=18,
-        height=6,
-        relief="raised",
-        bd=3,
-        cursor="hand2",
-        command=lambda name=item: add_order(name)
-    )
-
-    button.grid(
-        row=row,
-        column=col,
-        padx=8,
-        pady=8,
-        sticky="nsew"
-    )
-
-    col += 1
-
-    if col == 3:
-        col = 0
-        row += 1
-
-
-# Make menu tiles equal in size
-for i in range(3):
-
-    tiles_frame.grid_columnconfigure(
-        i,
-        weight=1
-    )
-
-for i in range(3):
-
-    tiles_frame.grid_rowconfigure(
-        i,
-        weight=1
-    )
-
-
-# ==========================================
-# FOOTER
-# ==========================================
-
-footer = tk.Label(
-    root,
-    text="Happy Meals Restaurant Ordering System",
-    font=("Arial", 9),
-    bg=RED,
-    fg=WHITE,
-    pady=8
-)
-
-footer.pack(fill="x")
-
-
-# ==========================================
-# RUN APPLICATION
-# ==========================================
-
-root.mainloop()
-
+if __name__ == "__main__":
+    main()
