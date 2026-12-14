@@ -1,0 +1,25 @@
+Test Cases
+Project: Filipino Food Haus Ordering System
+Testing Type: Functional Testing
+
+Test Case ID	Feature to Test 	Test Input / Action	                               Expected Result
+TC-01	        Open Application	Run Foodhaus.py	                                       The application opens successfully.
+TC-02	        Display Menu	        Open the Order tab	                               All available Filipino food items and prices are displayed.
+TC-03	        Add Order	        Select Chicken Adobo and add it to the order.	       Chicken Adobo appears in the order list.
+TC-04	        Select Quantity	        Select 2 Chicken Adobo.	                               Quantity is displayed as 2.
+TC-05	        Calculate Total	        Add Chicken Adobo ₱120 and Halo-Halo ₱45.	       Total is ₱165.00.
+TC-06	        Remove Item	        Select an item and click Remove.	               The selected item is removed.
+TC-07 	        Clear Order	        Click Clear Order.	                               All items are removed from the current order.
+TC-08	        Customer Information	Enter customer name and select Dine In or Take Out.    Customer information is accepted.
+TC-09	        Payment Validation	Enter cash lower than the total amount.	               The system displays an insufficient payment message.
+TC-10	        Successful Payment	Enter cash equal to or greater than the total.         Payment is accepted and change is calculated correctly.
+TC-11	        Order Confirmation	Confirm the order before payment.	               The system displays an order confirmation.
+TC-12	        Save Order	        Complete a valid payment.	                       The order is saved in the SQLite database.
+TC-13	        Generate Receipt	Complete a successful transaction.	               A receipt is displayed and saved in the receipts folder.
+TC-14	        Order History	        Open the Order History tab.	                       Previous orders are displayed.
+TC-15	        Display Ordered Items	Check an order in Order History.	               The actual food items and quantities are displayed.
+TC-16	        Display Date and Time	Check the order date in Order History.	               The correct transaction date and time are displayed.
+TC-17	        Add Menu Item	        Add a new food item in Menu Management.	               The new item is saved and displayed.
+TC-18	        Update Menu Item	Change an existing item's price.	               The updated price is saved.
+TC-19    	Delete Menu Item	Delete an existing menu item.	                       The selected menu item is deleted.
+TC-20	        Database Persistence	Close and reopen the application.	               Previously saved menu items and order history remain available.
