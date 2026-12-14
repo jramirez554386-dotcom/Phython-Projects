@@ -1,6 +1,7 @@
 """
 FILIPINO FOOD HAUS - Restaurant Ordering System
 CS 26: OOP + SQLite + PyQt6
+
 """
 
 import sqlite3
