@@ -830,7 +830,7 @@ class RestaurantWindow(QMainWindow):
             "Clear Order History",
             "Are you sure you want to delete ALL order history?\n\n"
             "This permanently deletes saved orders, ordered items, "
-            "and payment records.\n\n"
+            "and payment records.\n\n"  
             "Your menu items and receipt text files will NOT be deleted.",
             QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.No,
             QMessageBox.StandardButton.No
